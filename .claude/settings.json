@@ -50,8 +50,5 @@
       "Edit(/mnt/c/Windows/**)",
       "Edit(/mnt/c/Program Files/**)"
     ]
-  },
-  "sandbox": {
-    "enabled": true
   }
 }
