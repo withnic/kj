@@ -10,16 +10,13 @@ import (
 
 type Gen struct {
 	rng *rand.Rand
+	frame
+	depth           int
+	replay, invalid bool
 }
 
 func New(seed int64, trial uint64) *Gen {
-	return &Gen{rng: rand.New(rand.NewPCG(uint64(seed), trial))}
-}
-
-func checkName(name string) {
-	if name == "" || !utf8.ValidString(name) {
-		panic("generation: invalid name")
-	}
+	return &Gen{frame: frame{history: History{}}, rng: rand.New(rand.NewPCG(uint64(seed), trial))}
 }
 
 func (g *Gen) coin() bool {
@@ -27,12 +24,14 @@ func (g *Gen) coin() bool {
 }
 
 func (g *Gen) Bool(name string) bool {
-	checkName(name)
-	return g.coin()
+	return scalar(g, Entry{Kind: "bool", Name: name}, g.coin, nil)
 }
 
 func (g *Gen) IntRange(name string, min, max int) int {
-	checkName(name)
+	return scalar(g, Entry{Kind: "int", Name: name, Min: min, Max: max}, func() int { return g.integer(min, max) }, func(v int) bool { return v >= min && v <= max })
+}
+
+func (g *Gen) integer(min, max int) int {
 	if min > max {
 		panic("generation: reversed range")
 	}
@@ -54,10 +53,11 @@ func (g *Gen) IntRange(name string, min, max int) int {
 	return int(uint(min) + g.rng.UintN(span+1))
 }
 
-func (g *Gen) length(maxLen int, size uintptr) int {
-	if maxLen < 0 || maxLen == math.MaxInt || (size != 0 && uintptr(maxLen) > math.MaxInt/size) {
-		panic("generation: invalid maxLen")
-	}
+func validLength(maxLen int, size uintptr) bool {
+	return maxLen >= 0 && maxLen < math.MaxInt && (size == 0 || uintptr(maxLen) <= math.MaxInt/size)
+}
+
+func (g *Gen) length(maxLen int) int {
 	if maxLen == 0 {
 		return 0
 	}
@@ -69,8 +69,18 @@ func (g *Gen) length(maxLen int, size uintptr) int {
 }
 
 func (g *Gen) String(name string, maxLen int) string {
-	checkName(name)
-	n := g.length(maxLen, utf8.UTFMax)
+	return scalar(g, Entry{Kind: "string", Name: name, MaxLen: maxLen}, func() string {
+		if !validLength(maxLen, utf8.UTFMax) {
+			panic("generation: invalid maxLen")
+		}
+		return g.text(maxLen)
+	}, func(v string) bool {
+		return validLength(maxLen, utf8.UTFMax) && utf8.ValidString(v) && utf8.RuneCountInString(v) <= maxLen
+	})
+}
+
+func (g *Gen) text(maxLen int) string {
+	n := g.length(maxLen)
 	var b strings.Builder
 	for range n {
 		if g.coin() {
@@ -85,14 +95,37 @@ func (g *Gen) String(name string, maxLen int) string {
 }
 
 func SliceOf[T any](g *Gen, name string, maxLen int, elem func(*Gen) T) []T {
-	checkName(name)
 	if elem == nil {
 		panic("generation: nil elem")
 	}
-	n := g.length(maxLen, reflect.TypeFor[T]().Size())
+	e := g.begin(Entry{Kind: "slice", Name: name, MaxLen: maxLen})
+	valid := validLength(maxLen, reflect.TypeFor[T]().Size())
+	n := len(e.Elements)
+	if g.replay {
+		g.require(valid && e.Value == nil && len(e.Elements) <= maxLen)
+	} else {
+		if !valid {
+			panic("generation: invalid maxLen")
+		}
+		n = g.length(maxLen)
+		e.Elements = []History{}
+		defer func() { g.history = append(g.history, e) }()
+	}
+
 	values := []T{}
-	for range n {
-		values = append(values, elem(g))
+	// elem が panic しても後続の未消費要素を検出する。
+	started := 0
+	if g.replay {
+		defer func() { g.require(started == n) }()
+	}
+	for i := range n {
+		if g.replay {
+			g.require(e.Elements[i] != nil)
+		} else {
+			e.Elements = append(e.Elements, History{})
+		}
+		started++
+		values = append(values, element(g, &e.Elements[i], elem))
 	}
 	return values
 }
