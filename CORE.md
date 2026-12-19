@@ -2,7 +2,7 @@
 
 ## 1. プロジェクト概要と参照ドキュメント（オンデマンド参照）
 
-このリポジトリは **kj**（プリセット: `minimal`）である。**実装・変更前にすべてのドキュメントを丸読みしないこと（Start-From-Target）**。以下から変更対象に関係するファイル・節だけをオンデマンドで読む。設計書が大きくなったら（目安 20 KB 超）領域別に分割し、先頭ファイルを目次にする。
+このリポジトリは **kj**（プリセット: `go-cli`）である。**実装・変更前にすべてのドキュメントを丸読みしないこと（Start-From-Target）**。以下から変更対象に関係するファイル・節だけをオンデマンドで読む。設計書が大きくなったら（目安 20 KB 超）領域別に分割し、先頭ファイルを目次にする。
 
 * `docs/design/01_project_overview.md`: 目的・全体ワークフロー・MVP スコープ・非機能要件
 * `docs/design/02_data_modeling.md`: ドメイン用語・データ構造（ファイル / DB）・バリデーション・状態遷移・終了コード（肥大化時は目次として分割）
@@ -57,11 +57,34 @@
 
 ## Development commands
 
-初回は `prompts/phase0.md` を使って設計書を整えた上で、以下の標準コマンドを使用する。
+初回は `prompts/phase0.md` を使って設計書と前提ファイル（`go.mod`）を整えた上で、以下の標準コマンドを使用する。
 
-- Setup — `reifu sync --create`
-- Status — `reifu status`
-- Link check — `reifu link --check`
-- Verify — `reifu status --quiet`
-- Sync — `reifu sync`
+- Setup — `go mod download`
+- Run — `go run .`
+- Format — `gofmt -s -w .`
+- Lint — `go vet ./...`
+- Test — `go test ./...`
+- Build — `go build ./...`
 
+### テストの大きさ
+
+テストは触れるもので 3 つの大きさに分ける（言語によらない）。
+
+* **Small**: 1 プロセスの中で完結し、メモリか一時ディレクトリだけを使う。子プロセス（Git を含む）・ネットワーク・実際の時間を使わない。
+* **Medium**: ローカルの別プロセス・実際のファイルシステムのツール・一時ディレクトリの Git リポジトリ・ローカルのサーバーやエミュレータを使う。外部のネットワークや費用のかかるサービスは使わない。
+* **Large**: 実際の外部ツール・ネットワーク・実機・費用のかかるサービスを使う。
+
+`reifu hook verify` は `workflow.verify_steps` のあとに、フェーズの大きさ（フェーズファイルの `* **テスト**:`。`reifu run` が環境変数 `REIFU_TEST_SIZE` で渡す）に合わせて `.reifu.jsonc` の `workflow.test_sizes` のコマンドを回す。各大きさのコマンドは、その大きさ以下のテストを全部回すものとして書く。全体のテスト（`medium` まで）はフェーズ計画の最後のフェーズで回る。Large は reifu が自動で回さず、人が `reifu hook verify --size large` で回す。`workflow.test_sizes` に書いたテストのコマンドは `workflow.verify_steps` に重ねて書かない（二重に回るため）。今の `workflow.test_sizes`（内蔵プリセットの値は例）:
+
+- small — `go test -short ./...`
+- medium — `go test ./...`
+- large — `go test -tags large ./...`
+
+ゲート（reifu がコミットの前にサンドボックスの外で回す。`reifu gate approve` の承認の対象）は、`workflow.gate_steps` のあとに `workflow.gate_test_sizes` のうちフェーズの大きさ以下で最も大きいもののコマンドを回す:
+
+- small — `go test -short ./...`
+- medium — `go test ./...`
+
+* **分け方**: Medium のテストは先頭で `if testing.Short() { t.Skip("medium: starts processes") }` を呼ぶ（共通の補助関数の中で呼べば、それを使うテストがまとめて Medium になる）。Large のテストは `//go:build large` のファイルに置く。
+* **並列実行**: 共有状態（`t.Setenv`・`os.Chdir`・パッケージ変数）を書き換えない独立テスト・サブテストには `t.Parallel()` を付ける。
+* **置き場所**: 新しく書くテストは、触れるものに合わせて上の分け方で置く。迷ったら大きい方にする（Small に入れて Small のコマンドが重くなるより、Medium に入れて Small から外す方が害がない）。

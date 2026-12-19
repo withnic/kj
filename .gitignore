@@ -15,3 +15,8 @@ BLOCKED_REPORT.md
 .env
 .env.*
 
+# Preset-specific ignores (go-cli)
+*.exe
+*.test
+*.out
+coverage.out

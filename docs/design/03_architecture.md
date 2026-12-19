@@ -1,65 +1,46 @@
-# 03_architecture — kj
+# kj のアーキテクチャ
 
-> 記入ガイド: 常に最新のシステム構成・依存ルール・セキュリティ境界・ハマりどころを保つ正本。なぜその構成を選んだかという判断は `docs/adr/` に ADR として残し、ここには結果だけを書く。
+## 1. 技術と前提
 
-## 1. 技術スタック・前提
+入力仕様 §1.2 の Go 下限を互換性の基準とする。実装前に利用可能な最新安定版を確認する。標準ライブラリ、Go Modules、gofmt、go vet、go test を使用。go-cli への切り替えは利用者が行う。
 
-* **プリセット**: `minimal`
-* **言語 / ランタイム**: 言語非依存（設定・ドキュメント管理）
-* **リンター / フォーマッター**: （必要に応じて .reifu.jsonc の workflow.verify_steps で設定）
-* **データストア / 外部連携**: <!-- ローカルファイルのみ / SQLite / PostgreSQL 等 -->
-* **テストフレームワーク**:
+## 2. 境界と依存方向
 
-## 2. コンポーネント分割と依存方向
+[共通規約](04_architecture_rules.md) §3 A、§5 A をライブラリに適用する。Presentation → Core ← Infra。ルートで公開型を公開し、環境設定、testing.T、結果表示と依存注入を扱う。Core は値とインターフェースだけを扱い、Infra は保存契約を実装する。環境変数・パス・出力先を Core に渡さない。
 
-共通アーキテクチャ規約（`docs/design/04_architecture_rules.md`）の 3 層（Presentation → Core ← Infra）と機能ごとの縦割りに従う。配置は Phase 0 で決めた言語の節（規約の A〜E）。
-
-<!-- 機能（features/）の一覧と、各機能の Presentation / Core / Infra に何を置くかを書く -->
+## 3. 配置
 
 ```text
-<!-- 例: features/task/（service・repository・model）、cli/（コマンド定義） -->
+go.mod
+kj.go, gen.go, statemachine.go   公開 API、引数変換と配線
+internal/
+  archtest/arch_test.go          依存検査
+  shared/generation/             両テスト方式の Gen、履歴、再生
+  features/
+    property/service.go          単発探索と入力縮小
+    machine/service.go           操作選択、不変条件と列縮小
+    regression/model.go          保存契約、反例と失敗回数
+    regression/service.go        差分の適用と重複排除
+    regression/repository.go     JSON、パス、排他、置換
 ```
 
-## 3. ディレクトリ構成
+公開 Gen は内部型の別名とし、内部からルートを import しない。共通の試行結果は shared に置く。go/parser と go/ast で本体ファイルを分類し、Core の OS・通信・DB・CLI・標準出力・Presentation 依存、公開層の DB・外部プロセス呼び出しを検出する。検査対象が空のまま通さず、禁止例と許可例をテストする。
 
-```text
-kj/
-├── CORE.md          # 全エージェント共通の行動規範
-├── CLAUDE.md        # Claude Code の入口（@CORE.md）
-├── AGENTS.md        # Codex CLI の入口
-├── GEMINI.md        # Gemini CLI の入口（@CORE.md）
-├── .reifu.jsonc
-├── docs/
-│   ├── agents/
-│   │   └── agy.md   # Antigravity の入口（reifu sync で .agents/rules/ に書き出す）
-│   ├── adr/         # 設計判断の記録（ADR）
-│   ├── design/
-│   ├── prompts/
-│   └── specs/
-└── prompts/
-    ├── README.md
-    ├── phase0.md
-    ├── add_feature.md
-    ├── review.md
-    └── phases/
-```
+## 4. 保存と機密保護
 
-## 4. セキュリティ境界・環境差異
-
-* **ファイル操作境界**: プロジェクトルート外へのアクセス・シンボリックリンク脱出を禁止する。
-* **OS / WSL 差異**: パス区切り・改行コード（LF 統一）・実行権限の扱いを明記する。
+- 信頼する作業ディレクトリは go test 開始時のパッケージディレクトリ。保存先は直下の JSON ファイル名だけ。絶対パス、区切り、ドライブ指定、予約デバイス名、別ストリーム、シンボリックリンク、通常ファイル以外を拒否する。攻撃者が実行中にディレクトリを差し替える環境は対象外。
+- 保存先ごとのプロセス内ロックで最新版の読込、差分反映、同一ディレクトリの一時ファイルへの書込、Sync、Close、Rename を保護する。大文字小文字などの別名がある場合は共通ロックを使ってよい。コールバック実行中は解放する。読み取りも同期し、失敗時は一時ファイルを片付ける。
+- 一時ファイルは所有者限定（Unix 0600）。Windows は親の ACL を前提とする。置換前に元ファイルを削除しない。OS とファイルシステムが提供する範囲での置換とし、全 OS の電源断耐性は保証しない。
+- 保存 JSON は読書きとも 8 MiB、履歴の入れ子は 64 段まで。上限超過はデータを捨てずエラー。報告は 16 KiB を目安に反例のみ要約し、JSON 構造を保持する。保存用の履歴は切り詰めない。
+- 利用者は秘密を入力、名前、エラー、panic に含めない。反例は平文。環境の一括取得、外部送信、絶対パスのスタック表示をしない。
 
 ## 5. テスト戦略
 
-テストは触れるもので Small・Medium・Large に分ける（定義と内蔵プリセットの分け方は `CORE.md` の Development commands の「テストの大きさ」）。
+- Small は同一プロセスのメモリ・一時ディレクトリ。固定シード、縮小、保存障害の注入、並行更新、悪意あるパス、依存検査を含む。
+- Medium は子テストプロセスで公開 API の失敗、出力、回帰再生を確認する。環境変数は子に限定。切り替え後の CORE.md の分類に合わせる。
+- Large は実 OS でのパス、権限、置換の手動確認。自動テストで待機せず、同期はチャネル、時間依存は偽時計で制御する。
+- 完了ゲートは reifu hook verify。切り替え後の検証設定と入力仕様 §4 の差を確認する。競合検査は並行処理の仕上げで行う。
 
-1. **Small**（1 プロセスの中で、メモリか一時ディレクトリだけを使う）: <!-- このプロジェクトでの対象と、Small のコマンドに入れる方法 -->
-2. **Medium**（ローカルの別プロセス・Git・ローカルのサーバーやエミュレータ・E2E を使う）: <!-- 対象と、Small のコマンドから外す方法（印・名前・スクリプト・置き場所） -->
-3. **Large**（実際の外部ツール・ネットワーク・実機・費用のかかるサービスを使う。reifu は自動で回さない）: <!-- 対象と、いつ・誰が回すか -->
-4. **完了検証コマンド**: `.reifu.jsonc` の `workflow.verify_steps` と `reifu hook verify` で自動検証する。`workflow.test_sizes` があれば、`reifu hook verify` は `workflow.verify_steps` に続けてフェーズの大きさの `workflow.test_sizes` のコマンドを回す（全体はフェーズ計画の最後のフェーズで回る）。
+## 6. 環境差異と注意点
 
-## 6. ハマりどころ・環境制約メモ
-
-<!-- 開発中に見つけた環境固有の落とし穴・ツールの制約・回避策を日付付きで簡潔に記録する。なぜその設計を選んだか（判断）は `docs/adr/` に書き、ここには書かない。 -->
-
-* （例）`YYYY-MM-DD`: 落とし穴と回避策（関連: ADR-001）
+別プロセスでは保存先を分ける。並列テストはグローバルな環境、作業ディレクトリ、乱数を変更しない。再生可能な利用者コードは外部状態を毎回初期化し、失敗を error で返す。別 goroutine の panic や t.Fatal による中断は縮小対象外。Windows でファイルが開かれている場合の置換失敗は明示する。
