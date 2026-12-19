@@ -3,10 +3,12 @@ package kj_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -174,4 +176,37 @@ func TestPublic(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGeneratedSeedReplay(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
+	t.Parallel()
+	kj.Check(t, "seed replay", kj.Config{HasSeed: true, Seed: 101, Iterations: 8}, func(g *kj.Gen) error {
+		seed := g.IntRange("seed", -1000000, 1000000)
+		dir := t.TempDir()
+		run := func(env string) map[string]any {
+			return payload(t, child(t, dir, "property", "fail", "json", env), "property")
+		}
+		env := "KUJI_SEED=" + strconv.Itoa(seed)
+		first := run(env)
+		if first["seed"] != float64(seed) || first["status"] != "fail" || !reflect.DeepEqual(first, run(env)) {
+			return fmt.Errorf("inconsistent failure for seed %d", seed)
+		}
+		// The child fails for every x in [1,999], so the minimum is 1.
+		input, ok := first["minimal_input"].([]any)
+		if !ok || len(input) != 1 {
+			return fmt.Errorf("unexpected input: %v", input)
+		}
+		entry, _ := input[0].(map[string]any)
+		if entry["value"] != float64(1) {
+			return fmt.Errorf("unexpected minimum: %v", entry)
+		}
+		replay := run("KUJI_ONLY_REGRESSIONS=1")
+		if replay["status"] != "spec_conflict_or_stuck" || replay["seed"] != first["seed"] || replay["shrink_steps"] != float64(0) || !reflect.DeepEqual(replay["minimal_input"], input) {
+			return fmt.Errorf("saved failure differs for seed %d: %v", seed, replay)
+		}
+		return nil
+	})
 }
