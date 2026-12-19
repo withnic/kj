@@ -433,3 +433,12 @@ func encode(f File) ([]byte, error) {
 	}
 	return b, nil
 }
+
+// MarshalHistory は報告でも保存と同じ形式を使う。
+func MarshalHistory(h generation.History) ([]byte, error) {
+	items, err := historyJSON(h, 1)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(items)
+}

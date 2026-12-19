@@ -18,6 +18,7 @@ type Result struct {
 	Runs, ShrinkSteps int
 	Input             generation.History
 	Failure           *Failure
+	Err               error
 }
 
 // Run は検証済みの設定で探索し、最初の反例だけを縮小する。
@@ -31,6 +32,9 @@ func Run(seed int64, iterations, maxShrinkSteps int, check Check) Result {
 	for i := range iterations {
 		g := generation.New(seed, uint64(i))
 		failure := trial.Capture(func() error { return check(g) })
+		if generation.Invalid(g) {
+			return Result{Err: generation.ErrInvalid}
+		}
 		if failure == nil {
 			continue
 		}

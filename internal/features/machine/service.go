@@ -63,7 +63,10 @@ func (m Machine[M]) Run(seed int64, index uint64) (Result, error) {
 	if m.MaxSteps == 0 {
 		m.MaxSteps = defaultSteps
 	}
-	result, _ := m.execute(generation.New(seed, index), nil)
+	result, valid := m.execute(generation.New(seed, index), nil)
+	if !valid {
+		return Result{}, generation.ErrInvalid
+	}
 	return result, nil
 }
 
@@ -116,6 +119,10 @@ func (m Machine[M]) execute(g *generation.Gen, replay *Result) (Result, bool) {
 				role, name, args = "gen", a.Name, input
 				result.Steps = append(result.Steps, Step{Name: name})
 				arg = a.Gen(args)
+				if generation.Invalid(args) {
+					matched = false
+					return nil
+				}
 				result.Steps[pos].Args = generation.Recorded(args)
 			} else {
 				step := replay.Steps[pos]
@@ -152,5 +159,5 @@ func (m Machine[M]) execute(g *generation.Gen, replay *Result) (Result, bool) {
 			}
 		}
 	}
-	return result, matched
+	return result, matched && (args == nil || !generation.Invalid(args))
 }

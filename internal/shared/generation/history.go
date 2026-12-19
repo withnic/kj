@@ -57,12 +57,14 @@ func (g *Gen) begin(e Entry) Entry {
 		if g.replay {
 			g.reject()
 		}
+		g.invalid = true
 		panic("generation: depth limit exceeded")
 	}
 	if e.Name == "" || !utf8.ValidString(e.Name) {
 		if g.replay {
 			g.reject()
 		}
+		g.invalid = true
 		panic("generation: invalid name")
 	}
 	if !g.replay {

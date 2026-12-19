@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"errors"
 	"math"
 	"math/rand/v2"
 	"reflect"
@@ -14,6 +15,10 @@ type Gen struct {
 	depth           int
 	replay, invalid bool
 }
+
+var ErrInvalid = errors.New("generation: invalid input")
+
+func Invalid(g *Gen) bool { return g.invalid }
 
 func New(seed int64, trial uint64) *Gen {
 	return &Gen{frame: frame{history: History{}}, rng: rand.New(rand.NewPCG(uint64(seed), trial))}
@@ -33,6 +38,7 @@ func (g *Gen) IntRange(name string, min, max int) int {
 
 func (g *Gen) integer(min, max int) int {
 	if min > max {
+		g.invalid = true
 		panic("generation: reversed range")
 	}
 	if min == max {
@@ -71,6 +77,7 @@ func (g *Gen) length(maxLen int) int {
 func (g *Gen) String(name string, maxLen int) string {
 	return scalar(g, Entry{Kind: "string", Name: name, MaxLen: maxLen}, func() string {
 		if !validLength(maxLen, utf8.UTFMax) {
+			g.invalid = true
 			panic("generation: invalid maxLen")
 		}
 		return g.text(maxLen)
@@ -96,6 +103,7 @@ func (g *Gen) text(maxLen int) string {
 
 func SliceOf[T any](g *Gen, name string, maxLen int, elem func(*Gen) T) []T {
 	if elem == nil {
+		g.invalid = true
 		panic("generation: nil elem")
 	}
 	e := g.begin(Entry{Kind: "slice", Name: name, MaxLen: maxLen})
@@ -105,6 +113,7 @@ func SliceOf[T any](g *Gen, name string, maxLen int, elem func(*Gen) T) []T {
 		g.require(valid && e.Value == nil && len(e.Elements) <= maxLen)
 	} else {
 		if !valid {
+			g.invalid = true
 			panic("generation: invalid maxLen")
 		}
 		n = g.length(maxLen)
