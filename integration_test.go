@@ -29,6 +29,10 @@ func TestChild(t *testing.T) {
 	}
 	run := func(t *testing.T) {
 		t.Parallel()
+		if mode == "sequence" {
+			runSequence(t)
+			return
+		}
 		fail := func() error {
 			switch mode {
 			case "pass":
