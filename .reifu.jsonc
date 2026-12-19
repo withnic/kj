@@ -68,7 +68,7 @@
     "reviewer": "claude"
   },
   "sandbox": {
-    "approval_policy": "on-request",
+    "approval_policy": "never",
     "mode": "danger-full-access",
     "network_access": true
   },
