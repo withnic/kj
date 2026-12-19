@@ -1,9 +1,8 @@
 package property
 
 import (
-	"fmt"
-
 	"github.com/withnic/kj/internal/shared/generation"
+	"github.com/withnic/kj/internal/shared/trial"
 )
 
 const (
@@ -13,10 +12,7 @@ const (
 
 type Check func(*generation.Gen) error
 
-type Failure struct {
-	Panic  bool
-	Reason string
-}
+type Failure = trial.Failure
 
 type Result struct {
 	Runs, ShrinkSteps int
@@ -34,7 +30,7 @@ func Run(seed int64, iterations, maxShrinkSteps int, check Check) Result {
 	}
 	for i := range iterations {
 		g := generation.New(seed, uint64(i))
-		failure := capture(func() error { return check(g) })
+		failure := trial.Capture(func() error { return check(g) })
 		if failure == nil {
 			continue
 		}
@@ -51,7 +47,7 @@ func Run(seed int64, iterations, maxShrinkSteps int, check Check) Result {
 // Replay の第2戻り値は履歴が完全に一致したかを示す。
 func Replay(input generation.History, check Check) (*Failure, bool) {
 	matched := true
-	failure := capture(func() error {
+	failure := trial.Capture(func() error {
 		var err error
 		matched = generation.Replay(input, func(g *generation.Gen) { err = check(g) })
 		if !matched {
@@ -60,16 +56,4 @@ func Replay(input generation.History, check Check) (*Failure, bool) {
 		return err
 	})
 	return failure, matched
-}
-
-func capture(run func() error) (failure *Failure) {
-	defer func() {
-		if p := recover(); p != nil {
-			failure = &Failure{Panic: true, Reason: fmt.Sprint(p)}
-		}
-	}()
-	if err := run(); err != nil {
-		return &Failure{Reason: err.Error()}
-	}
-	return nil
 }

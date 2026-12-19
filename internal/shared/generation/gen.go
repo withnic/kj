@@ -129,3 +129,8 @@ func SliceOf[T any](g *Gen, name string, maxLen int, elem func(*Gen) T) []T {
 	}
 	return values
 }
+
+// Select は試行の乱数列から候補を選び、引数用に独立した履歴を開始する。
+func Select(g *Gen, count int) (int, *Gen) {
+	return g.rng.IntN(count), &Gen{rng: g.rng, frame: frame{history: History{}}}
+}

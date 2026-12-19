@@ -23,7 +23,7 @@ func TestTrials(t *testing.T) {
 		}
 		return nil
 	})
-	if calls != 3 || got.Runs != 3 || got.ShrinkSteps != 0 || got.Input == nil || *got.Failure != (Failure{true, "stop"}) {
+	if calls != 3 || got.Runs != 3 || got.ShrinkSteps != 0 || got.Input == nil || *got.Failure != (Failure{Panic: true, Reason: "stop"}) {
 		t.Fatal(calls, got)
 	}
 }
@@ -54,7 +54,7 @@ func TestComposite(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	f, ok := Replay(got.Input, check)
-	if !ok || *f != *got.Failure || *f != (Failure{false, "bad\nvalue"}) {
+	if !ok || *f != *got.Failure || *f != (Failure{Panic: false, Reason: "bad\nvalue"}) {
 		t.Fatal(f, ok)
 	}
 }
@@ -89,7 +89,7 @@ func TestRejectedCandidates(t *testing.T) {
 				panic("same\nreason")
 			}
 			got := Run(1, 1, 1, check)
-			if calls != 2 || got.ShrinkSteps != 1 || got.Input[0].Value != true || *got.Failure != (Failure{true, "same\nreason"}) {
+			if calls != 2 || got.ShrinkSteps != 1 || got.Input[0].Value != true || *got.Failure != (Failure{Panic: true, Reason: "same\nreason"}) {
 				t.Fatalf("%d %+v", calls, got)
 			}
 		})
